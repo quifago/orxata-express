@@ -78,7 +78,7 @@ body.pickfree #intro .fOnly{display:inline}
     València
   </div>
   <h1>Orxata Express</h1>
-  <p class="sub"><span class="dOnly">Cada pedido te lleva de paso por un monumento: sigue las flechas y entrega la horchata antes de que se caliente.</span><span class="fOnly">Recorre el centro a tu ritmo, sin pedidos ni reloj. Elige dónde empezar.</span></p>
+  <p class="sub"><span class="dOnly">Sigue las flechas y entrega la horchata antes de que se caliente. Si te desvías por el monumento del ticket, +2 € de propina.</span><span class="fOnly">Recorre el centro a tu ritmo, sin pedidos ni reloj. Elige dónde empezar.</span></p>
   <div class="modes" role="group" aria-label="Modo de juego">
     <button class="btn" id="mDel" aria-pressed="true">Repartir</button><button class="btn" id="mFree" aria-pressed="false">Paseo libre</button>
   </div>
@@ -111,7 +111,7 @@ body.pickfree #intro .fOnly{display:inline}
     <span><kbd>F</kbd></span><span>Modo foto</span>
   </div>
   <div class="map">
-    <span class="dOnly">Sales con tres vasos. Cruza el círculo dorado del monumento «de paso» y la dirección se abre en el ticket. Sigue la ruta del minimapa y vuelve al puesto azul para recargar. Si chocas, derramas horchata y pierdes tiempo.</span><span class="fOnly">Pulsa Pausa para cambiar de ruta o volver a repartir.</span>
+    <span class="dOnly">Sales con tres vasos. Cuanto antes llegues, más propina; si llegas tarde, casi nada. Cruzar el círculo dorado del monumento del ticket suma 2 €. Sigue la ruta del minimapa y vuelve al puesto azul para recargar. Si chocas, derramas horchata y pierdes tiempo.</span><span class="fOnly">Pulsa Pausa para cambiar de ruta o volver a repartir.</span>
   </div>
   </details>
   <details>
@@ -224,6 +224,7 @@ body.touch #speed{bottom:120px}
       <div role="status" aria-atomic="true"><div id="ticketName"></div><div id="ticketAddr"></div><div id="ticketVia"></div></div>
       <div class="line meta"><span id="ticketLimit"></span><span id="ticketDist"></span></div>
       <div class="line clock"><span>Tiempo restante</span><b id="ticketLeft"></b></div>
+      <div class="line tipl"><span>Propina ahora</span><b id="ticketTip"></b></div>
       <div id="ticketTrack"><i id="ticketFill"></i></div>
     </div>
   </aside>
@@ -388,6 +389,7 @@ body.trailer{background:#121722}body.trailer #c{visibility:hidden}body.trailer #
 #ticket .clock{margin:7px 0 6px;font-size:13px}
 #ticketLeft{font:800 21px/1 Nunito,sans-serif;color:#174e94;font-variant-numeric:tabular-nums}
 #ticket.urgent #ticketLeft{color:#b73523}
+#ticket .tipl{font-size:13px;margin:0 0 7px}#ticketTip{color:#3f6b35;font-variant-numeric:tabular-nums}
 #ticketTrack{background:#e8dfcb;height:4px}#ticketFill{display:block;height:100%;background:#286da7;transform-origin:left}
 #ticket.urgent #ticketFill{background:#c64e2d}
 @keyframes issue{from{transform:translateX(110%) rotate(4deg);opacity:0}to{transform:none;opacity:1}}
@@ -3668,7 +3670,7 @@ const target=new THREE.Group();
   const cup=new THREE.Group();const c=new THREE.Mesh(new THREE.CylinderGeometry(.42,.32,1,18),lam({color:'#f6efdf'}));const s=new THREE.Mesh(new THREE.CylinderGeometry(.04,.04,.9,6),lam({color:'#2f86c9'}));s.position.set(.12,.6,0);s.rotation.z=-.25;
   const lid=new THREE.Mesh(new THREE.CylinderGeometry(.44,.44,.08,18),lam({color:'#ffffff'}));lid.position.y=.52;cup.add(c,s,lid);cup.position.y=2.6;cup.scale.setScalar(1.3);
   target.add(beam,ring,cup);target.userData.cup=cup;scene.add(target);}
-const viaMark=new THREE.Group(); // "de paso" monument: ride into this golden circle (radius VIA_R) to open the delivery address
+const viaMark=new THREE.Group(); // optional monument stop: ride into this golden circle (radius VIA_R) for the extra tip
 {const ring=new THREE.Mesh(new THREE.RingGeometry(24,26,120).rotateX(-Math.PI/2),new THREE.MeshBasicMaterial({color:'#f2b51f',transparent:true,opacity:.5,depthWrite:false}));ring.position.y=.08;
   const beam=new THREE.Mesh(new THREE.CylinderGeometry(.7,.7,90,16,1,true),new THREE.MeshBasicMaterial({color:'#ffd35a',transparent:true,opacity:.24,depthWrite:false,side:THREE.DoubleSide,fog:false}));beam.position.y=45;
   viaMark.add(ring,beam);viaMark.userData.ring=ring;viaMark.visible=false;scene.add(viaMark)}
@@ -3991,7 +3993,7 @@ function rideSound(){
   const t=lastSound=AC.currentTime,k=Math.min(1,Math.abs(bike.v)/VMAX);
   roll.gain.setTargetAtTime(.108*k,t,.09);roll.rate.setTargetAtTime(.55+k,t,.08);
   roll.freq.setTargetAtTime(190+k*490,t,.08);
-  wind.gain.setTargetAtTime(.065*k*k,t,.28);
+  wind.gain.setTargetAtTime(.036*k*k,t,.28);
   brakes.gain.setTargetAtTime(input.down&&bike.v>1?.13*Math.sqrt(k):0,t,.045);
   brakes.freq.setTargetAtTime(960+1050*k,t,.06)
 }
@@ -4015,15 +4017,17 @@ const NAMES=['Amparo','Vicent','Pepa','Toni','Rosa','Xavi','Lola','Quique','Mari
 const G={preview:null,state:'intro',started:false,cups:3,del:0,tips:0,seen:new Set(),order:null,toastT:0,crashCD:0,brush:0,t:0,miss:0,mode:'deliver',runMode:null}; // mode: 'deliver' (Repartir) | 'free' (Paseo libre); runMode = mode actually running
 function toast(t){const el=$('#toast');el.textContent=t;el.style.opacity=1;G.toastT=2.2}
 function nearestStreet(x,z){let best=null,bd=60;for(const r of world.named)for(let i=0;i<r.pts.length-1;i++){const d=segDist(x,z,{ax:r.pts[i][0],az:r.pts[i][1],bx:r.pts[i+1][0],bz:r.pts[i+1][1]})[0];if(d<bd){bd=d;best=r.name}}return best}
-/* Orders pass by a landmark: the ticket names a monument from GOTO ("De paso"), the route leads there first and only once the
-   bike has gone within VIA_R of its viewpoint does the destination (a doorstep 110–380 m further on, roughly onwards) open up.
-   New entries in GOTO join the pool automatically; the last few visited are skipped so a run tours the city. */
-const VIA_R=26,VIA={recent:[],spot:[]};
+/* Each order suggests an optional stop at a landmark from GOTO: the door lies 110–380 m beyond it, roughly onwards, so the detour is
+   short. The route leads straight to the door; riding within VIA_R of the monument's viewpoint (golden ring + pin) adds VIA_TIP to
+   the tip. New sights in GOTO join the pool automatically; the last few visited are skipped so a run tours the city.
+   Tip by timing: 1 € + up to 4 € for the share of the time left; late deliveries still count for a few seconds (LATE_TIP),
+   past the grace the horchata is lost. */
+const VIA_R=26,VIA_TIP=2,LATE_TIP=.5,VIA={recent:[],spot:[]};
 function viaSpot(i){if(VIA.w!==world){VIA.w=world;VIA.spot=[]}if(VIA.spot[i]!==undefined)return VIA.spot[i];const g=GOTO[i];let p=null; // nearest open, reachable ground to GOTO's viewpoint
   if(g)for(let d=0;d<80&&!p;d+=4)for(let k=0;k<(d?12:1)&&!p;k++){const a=k/12*Math.PI*2,q=findFree(g[1]+Math.sin(a)*d,g[2]+Math.cos(a)*d,1.2);if(reachable(q[0],q[1])&&Math.hypot(q[0],q[1])<LIMIT-2)p=q}
   return VIA.spot[i]=p}
-function pickVia(){if(world.data.label!=='OpenStreetMap')return null;const keep=Math.max(0,Math.min(6,GOTO.length-3)),C=[];
-  for(let pass=0;pass<2&&!C.length;pass++)GOTO.forEach((g,i)=>{if(pass?VIA.recent.at(-1)===i:VIA.recent.includes(i))return;const p=viaSpot(i);if(!p)return;
+function pickVia(){if(world.data.label!=='OpenStreetMap')return null;const keep=Math.max(0,Math.min(6,GOTO.filter(isSight).length-3)),C=[];
+  for(let pass=0;pass<2&&!C.length;pass++)GOTO.forEach((g,i)=>{if(!isSight(g)||(pass?VIA.recent.at(-1)===i:VIA.recent.includes(i)))return;const p=viaSpot(i);if(!p)return;
     if(!pass&&VIA.recent.some(j=>{const q=viaSpot(j);return q&&Math.hypot(q[0]-p[0],q[1]-p[1])<70}))return; // twin spots (Orxateries / Torre de Santa Caterina) count as one
     const k=Math.hypot(p[0]-bike.x,p[1]-bike.z);if(k<70||k>(pass?1400:700))return;C.push({i,p,k,w:1/(1+Math.abs(k-330)/180)})});
   if(!C.length)return null;let r=Math.random()*C.reduce((a,c)=>a+c.w,0),v=C[0];for(const c of C)if((r-=c.w)<=0){v=c;break}
@@ -4038,15 +4042,17 @@ function newOrder(){
   if(c.length)d=c[Math.floor(Math.random()*c.length)];
   for(let k=0;!d&&k<60;k++){const p=findFree(bike.x+(Math.random()-.5)*400,bike.z+(Math.random()-.5)*400,1.2);if(reachable(p[0],p[1]))d={x:p[0],z:p[1],b:{}}}
   if(!d)d={x:world.pickup[0],z:world.pickup[1],b:{}};
-  const rest=v?Math.hypot(d.x-v.p[0],d.z-v.p[1]):0,dist=v?v.k+rest:Math.hypot(d.x-bike.x,d.z-bike.z),limit=Math.round(22+dist*1.5/6.5);
+  const direct=Math.hypot(d.x-bike.x,d.z-bike.z),detour=v?Math.max(0,v.k+Math.hypot(d.x-v.p[0],d.z-v.p[1])-direct):0,limit=Math.round(20+direct*1.5/6.5+detour/6.5);
   let addr=d.b.addr;if(!addr){const s=nearestStreet(d.x,d.z);addr=s?s+' · portal marcado':'Portal marcado en el mapa'}
   tone(1046,.38,.16,'sine',.09);tone(1397,.5,.32,'sine',.08);
-  const via=v?{i:v.i,name:GOTO[v.i][0],x:v.p[0],z:v.p[1],rest,done:false}:null;
-  G.order={type:'deliver',number:++ticketSerial,x:via?via.x:d.x,z:via?via.z:d.z,dx:d.x,dz:d.z,via,limit,left:limit,who:NAMES[Math.floor(Math.random()*NAMES.length)],addr};
+  const via=v?{i:v.i,name:GOTO[v.i][0],x:v.p[0],z:v.p[1],done:false}:null;
+  G.order={type:'deliver',number:++ticketSerial,x:d.x,z:d.z,via,limit,left:limit,grace:Math.round(Math.max(15,limit*.3)),who:NAMES[Math.floor(Math.random()*NAMES.length)],addr};
 }
 // Remaining distance in metres: routed metres to the current target, plus the straight hop from the monument to the door while it is pending
-function orderMeters(o){if(!o)return 0;const m=Math.max(Math.hypot(o.x-bike.x,o.z-bike.z),NAV.order===o&&NAV.line.length?NAV.meters:0);return Math.round(m+(o.via&&!o.via.done?o.via.rest:0))}
-function viaLabel(o){return o&&o.via?(o.via.done?'✓ ':'De paso: ')+o.via.name:''}
+function orderMeters(o){if(!o)return 0;return Math.round(Math.max(Math.hypot(o.x-bike.x,o.z-bike.z),NAV.order===o&&NAV.line.length?NAV.meters:0))}
+function viaLabel(o){return o&&o.via?(o.via.done?`✓ ${o.via.name} · +${VIA_TIP} €`:`Extra: pasa por ${o.via.name} · +${VIA_TIP} €`):''}
+function tipNow(o){return o.left>=0?Math.round((1+4*o.left/o.limit)*10)/10:LATE_TIP} // timing part of the tip, without the monument
+function timeTxt(o){return o.left>=0?Math.ceil(o.left)+' s':'tarde '+Math.ceil(-o.left)+' s'}
 function toStand(){const p=world.spawn||world.pickup;bike.x=p[0];bike.z=p[1];bike.h=stand.rotation.y;bike.v=0;bike.steer=0;camPos.set(bike.x-Math.sin(bike.h)*6,3,bike.z-Math.cos(bike.h)*6)}
 function resetRun(){ticketSerial=0;G.cups=3;G.del=0;G.tips=0;G.miss=0;G.seen=new Set();VIA.recent.length=0;toStand();newOrder();renderCups()}
 function renderCups(){const h=[0,1,2].map(i=>`<i class="${i<G.cups?'full':'empty'}"></i>`).join('');for(const e of document.querySelectorAll('.cups'))e.innerHTML=h}
@@ -4056,25 +4062,27 @@ function play(){soundInit();
   document.body.classList.toggle('free',G.mode==='free');
   G.state='play';hudT=0;syncSound();document.body.classList.add('playing');$('#intro').style.display='none';canvas.focus()}
 function pause(){G.state='intro';syncSound();document.body.classList.remove('playing');$('#intro').style.display='';modeUI();
-  const ran=G.started&&G.runMode==='deliver';document.body.classList.toggle('ran',ran);if(ran)$('#runSt').textContent=`${G.del} ${G.del===1?'entrega':'entregas'} · ${fmtE(G.tips)} en propinas · ${G.cups} ${G.cups===1?'vaso':'vasos'} en la caja · ${G.seen.size}/${GOTO.length} monumentos`}
+  const ran=G.started&&G.runMode==='deliver';document.body.classList.toggle('ran',ran);if(ran)$('#runSt').textContent=`${G.del} ${G.del===1?'entrega':'entregas'} · ${fmtE(G.tips)} en propinas · ${G.cups} ${G.cups===1?'vaso':'vasos'} en la caja · ${G.seen.size}/${GOTO.filter(isSight).length} monumentos`}
 /* ---------- game modes: Repartir / Paseo libre (remembered in memory only) ---------- */
 function modeUI(){const f=G.mode==='free',bp=$('#bPlay'),o0=$('#gotoSel')?.options[0];if(o0)o0.textContent=G.started?'Donde estás ahora':'La orxateria';$('#mDel')?.setAttribute('aria-pressed',!f);$('#mFree')?.setAttribute('aria-pressed',f);
   document.body.classList.toggle('pickfree',f);
   if(bp&&!bp.disabled)bp.textContent=f&&$('#gotoSel')?.value?'Ir allí':G.started&&G.runMode===G.mode?'Seguir pedaleando':f?'Pasear':G.started?'Empezar un reparto nuevo':'Pedalear'}
 function setMode(m){G.mode=m==='free'?'free':'deliver';if(G.mode!=='free'&&$('#gotoSel')){$('#gotoSel').value='';G.preview=null}modeUI()}
-// sightseeing jumps (free ride): stand where you look, facing the monument
+// sightseeing jumps (free ride): stand where you look, facing the monument. A 6th field 'shop' keeps an entry for photo mode and the
+// trailer but out of the sights ("Empezar en" menu, optional stops on orders): shops are not landmarks
+const isSight=g=>g[5]!=='shop';
 const GOTO=[['Ajuntament',15,-12,-80,-12],['Mercat Central',-175,-495,-225,-425],['Llotja',-195,-485,-178,-525], // [name, stand x,z, look-at x,z] in map metres
   ['Catedral · Micalet',70,-540,59,-624],['Plaça de la Mare de Déu',66,-748,129,-732],
   ['Estació del Nord',-63,258,-77,306],['Plaça de Bous',22,268,13,338],['Mercat de Colón',633,110.3,648.9,101.7],
-  ['Orxateries de Santa Caterina',13,-467.2,4.5,-463.6],['Torre de Santa Caterina',34,-462.2,0.3,-471.8],
-  ['El Corte Inglés',462,-60,428,-74],['Sant Agustí',-293,144,-324,125],
+  ['Orxateries de Santa Caterina',13,-467.2,4.5,-463.6,'shop'],['Torre de Santa Caterina',34,-462.2,0.3,-471.8],
+  ['El Corte Inglés',462,-60,428,-74,'shop'],['Sant Agustí',-293,144,-324,125],
   ['Banco de Valencia',185,-78,224,-87],['Sants Joans',-210,-519,-236,-503],
   ['Marqués de Dos Aigües',149,-341,137,-337],['Torres de Quart',-688,-671.85,-653,-671.85]];
 function goTo(i){const g=GOTO[i];if(!g||!world)return;const[,,,lx,lz]=g,p=viaSpot(i);
   if(!p)return;setMode('free');play();bike.x=p[0];bike.z=p[1];bike.h=Math.atan2(lx-p[0],lz-p[1]);bike.v=0;bike.steer=0;camPos.set(bike.x-Math.sin(bike.h)*6,3,bike.z-Math.cos(bike.h)*6);SIGN.cur=null}
 
 /* ---------- physics ---------- */
-const VMAX=19.5; // ~70 km/h top speed: pedal straight up to it (quick off the line, tapering near the top, ~5.5 s)
+const VMAX=16.7; // ~60 km/h top speed: pedal straight up to it (quick off the line, tapering near the top, ~5.5 s)
 function physics(dt){
   const I=input;
   if(I.up)bike.v=bike.v<0?bike.v+9*dt:Math.min(VMAX,bike.v+(6.4*(1-(bike.v/VMAX)**2)+.5)*dt);
@@ -4103,12 +4111,12 @@ function gameLogic(dt){
   if(o.type==='refill'){const p=world.pickup;if(Math.hypot(p[0]-bike.x,p[1]-bike.z)<PICKR){G.cups=3;renderCups();chime();toast('¡Tres horchatas fresquitas!');newOrder()}return}
   const previous=o.left;o.left-=dt;
   if(previous>10&&o.left<=10){tone(698,0,.21,'sine',.09);tone(523,.16,.28,'sine',.08)}
-  if(o.via&&!o.via.done){if(d<VIA_R){o.via.done=true;o.x=o.dx;o.z=o.dz;NAV.order=null;G.seen.add(o.via.i);
-      tone(880,0,.18,'triangle',.07);tone(1175,.1,.3,'triangle',.07);toast(`${o.via.name} ✓ · ahora, a casa de ${o.who}`)}
-    else if(o.left<=0){G.cups--;G.miss++;renderCups();thud();toast(`A ${o.who} le ha llegado caliente…`);newOrder()}
-    return}
-  if(d<4){const tip=Math.round((1.2+2.8*o.left/o.limit)*10)/10;G.tips+=tip;G.del++;G.cups--;renderCups();chime();toast(`¡Gràcies, ${o.who}! +${fmtE(tip)}`);newOrder()}
-  else if(o.left<=0){G.cups--;G.miss++;renderCups();thud();toast(`A ${o.who} le ha llegado caliente…`);newOrder()}
+  if(previous>0&&o.left<=0){tone(392,0,.3,'sine',.09);toast('¡Vas tarde! La propina baja')}
+  if(o.via&&!o.via.done&&Math.hypot(o.via.x-bike.x,o.via.z-bike.z)<VIA_R){o.via.done=true;G.seen.add(o.via.i);
+    tone(880,0,.18,'triangle',.07);tone(1175,.1,.3,'triangle',.07);toast(`${o.via.name} ✓ · +${VIA_TIP} € de propina`)}
+  if(d<4){const base=tipNow(o),tip=base+(o.via?.done?VIA_TIP:0),f=o.left/o.limit;G.tips+=tip;G.del++;G.cups--;renderCups();chime();
+    toast(`${f<0?`Llega templada, ${o.who}…`:f>.5?`¡Volando! Gràcies, ${o.who}`:`¡Gràcies, ${o.who}!`} +${fmtE(tip)}`);newOrder()}
+  else if(o.left<=-o.grace){G.cups--;G.miss++;renderCups();thud();toast(`A ${o.who} le ha llegado caliente…`);newOrder()}
 }
 
 /* ---------- camera ---------- */
@@ -4294,14 +4302,14 @@ function drawMini(){const W=mini.width,c=W/2,k=W/170*.36,rot=bike.h-Math.PI,s=14
     mg.lineWidth=8/k;mg.strokeStyle='#fff9ed';mg.stroke();
     mg.lineWidth=4.5/k;mg.strokeStyle=G.order.type==='refill'?'#1460ae':'#eb681e';mg.stroke()
   }
-  if(G.order?.via&&!G.order.via.done){const o=G.order;mg.setLineDash([7/k,7/k]);mg.lineWidth=3/k;mg.strokeStyle='rgba(235,104,30,.7)';mg.beginPath();mg.moveTo(o.x,o.z);mg.lineTo(o.dx,o.dz);mg.stroke();mg.setLineDash([])}
+
   mg.setTransform(1,0,0,1,0,0);drawMiniIcons(W,c,k,rot);
   mg.restore();
   const pt=(x,z,color,rad)=>{const dx=x-bike.x,dz=z-bike.z,cs=Math.cos(rot),sn=Math.sin(rot);let px=(cs*dx-sn*dz)*k,pz=(sn*dx+cs*dz)*k;const L=Math.hypot(px,pz),M=c-14;
     if(L>M){const ux=px/L,uz=pz/L;px=ux*(M-6);pz=uz*(M-6);const tx=c+ux*(c-5),tz=c+uz*(c-5);// off-map: small pointer on the rim
       mg.fillStyle=color;mg.strokeStyle='#fff';mg.lineWidth=2.5;mg.beginPath();mg.moveTo(tx,tz);mg.lineTo(tx-ux*13-uz*7,tz-uz*13+ux*7);mg.lineTo(tx-ux*13+uz*7,tz-uz*13-ux*7);mg.closePath();mg.fill();mg.stroke();rad*=.8}
     mg.fillStyle=color;mg.strokeStyle='#fff';mg.lineWidth=3;mg.beginPath();mg.arc(c+px,c+pz,rad,0,7);mg.fill();mg.stroke()};
-  pt(world.pickup[0],world.pickup[1],'#1d5fae',9);if(G.order){const o=G.order;if(o.via&&!o.via.done){mg.globalAlpha=.85;pt(o.dx,o.dz,'#ec7f1d',8);mg.globalAlpha=1;pt(o.x,o.z,'#e6a414',12)}else pt(o.x,o.z,'#ec7f1d',11)}
+  pt(world.pickup[0],world.pickup[1],'#1d5fae',9);if(G.order){const o=G.order;if(o.via&&!o.via.done)pt(o.via.x,o.via.z,'#e6a414',9);pt(o.x,o.z,'#ec7f1d',11)}
   mg.fillStyle='#1c2330';mg.beginPath();mg.moveTo(c,c-14);mg.lineTo(c+10,c+11);mg.lineTo(c,c+5);mg.lineTo(c-10,c+11);mg.closePath();mg.fill();
   mg.strokeStyle='rgba(28,35,48,.25)';mg.lineWidth=4;mg.beginPath();mg.arc(c,c,c-2,0,7);mg.stroke()}
 
@@ -4340,17 +4348,17 @@ function ticketView(o,d){
   if(ticket.hidden)return;
   ticket.classList.toggle('urgent',o.left<=Math.max(10,o.limit*.2));
   $('#ticketDist').textContent=d+' m';
-  $('#ticketLeft').textContent=Math.max(0,Math.ceil(o.left))+' s';
+  $('#ticketLeft').textContent=timeTxt(o);$('#ticketTip').textContent=fmtE(tipNow(o)+(o.via?.done?VIA_TIP:0));
   $('#ticketFill').style.transform='scaleX('+clamp(o.left/o.limit,0,1)+')'
 }
 function hudBar(o,d){const hud=$('#hud'),N=$('#oN'),R=$('#oR');
   if(G.del<HB.del)HB.del=G.del;if(G.del>HB.del){HB.del=G.del;HB.flashT=1.8}
-  const vk=o?.via?.done;if(o!==HB.o||vk!==HB.vk){if(o!==HB.o||vk)HB.addrT=o!==HB.o?5:3;HB.o=o;HB.vk=vk;if(o)$('#oAt').textContent=o.type==='refill'?'Vuelve a la orxateria a por más horchata (punto azul del mapa)':(o.via&&!o.via.done?`De paso: ${o.via.name} → `:'')+o.addr}
+  const vk=o?.via?.done;if(o!==HB.o||vk!==HB.vk){if(o!==HB.o||vk)HB.addrT=o!==HB.o?5:3;HB.o=o;HB.vk=vk;if(o)$('#oAt').textContent=o.type==='refill'?'Vuelve a la orxateria a por más horchata (punto azul del mapa)':o.addr+(o.via&&!o.via.done?` · Extra: pasa por ${o.via.name} (+${VIA_TIP} €)`:'')}
   ticketView(o,d);
   if(!o){N.textContent=SIGN.cur||'València';R.textContent=''}
   else if(HB.flashT>0){N.textContent=`✓ ${G.del} ${G.del===1?'entrega':'entregas'}`;R.textContent=` · ${fmtE(G.tips)}`}
   else if(o.type==='refill'){N.textContent='Orxateria';R.textContent=`\u2009·\u2009${d} m`}
-  else{const s=Math.max(0,Math.ceil(o.left));N.textContent=o.who.split(' ')[0];R.textContent=`\u2009·\u2009${d} m\u2009·\u2009${s} s`}
+  else{N.textContent=o.who.split(' ')[0];R.textContent=`\u2009·\u2009${d} m\u2009·\u2009${timeTxt(o)}`}
   $('#order').classList.toggle('flash',HB.flashT>0);
   const open=!!o&&HB.addrT>0&&PHONE.matches;if(open!==HB.open){HB.open=open;hud.classList.toggle('open',open)}const ah=open?$('#oAt').offsetHeight+'px':'0px';if(HB.ah!==ah){HB.ah=ah;hud.style.setProperty('--ah',ah)}}
 $('#order').addEventListener('click',()=>{if(G.state==='play'&&G.order&&PHONE.matches){HB.addrT=HB.addrT>0?0:3.2;hudBar(G.order,orderMeters(G.order))}});
@@ -4359,8 +4367,8 @@ function updateVisuals(dt){
   if(!PH.on||PH.live)bike.wheel+=bike.v*dt/.34;for(const w of wheels)w.rotation.x=bike.wheel; // photo mode with the action paused: the bike stands still
   const tl=clamp(-(bike.yaw||0)*Math.abs(bike.v)*.06,-.45,.45);bike.lean+=(tl-bike.lean)*(1-Math.exp(-dt*6));
   B3.position.set(bike.x,0,bike.z);B3.rotation.y=bike.h;lean.rotation.z=bike.lean;if(RIG)poseRig();else poseLegs();
-  const o=G.order,show=G.state==='play'&&o&&!PH.on,pend=!!(o&&o.via&&!o.via.done);target.visible=!!(show&&o.type==='deliver'&&!pend);guide.visible=!!show;
-  viaMark.visible=!!(show&&pend);if(viaMark.visible){viaMark.position.set(o.x,0,o.z);viaMark.userData.ring.material.opacity=.62+.25*Math.sin(G.t*2.4)}
+  const o=G.order,show=G.state==='play'&&o&&!PH.on,pend=!!(o&&o.via&&!o.via.done);target.visible=!!(show&&o.type==='deliver');guide.visible=!!show;
+  viaMark.visible=!!(show&&pend);if(viaMark.visible){viaMark.position.set(o.via.x,0,o.via.z);viaMark.userData.ring.material.opacity=.62+.25*Math.sin(G.t*2.4)}
   if(show){routeStep(o);if(o.type==='deliver'){target.position.set(o.x,0,o.z);const cup=target.userData.cup;cup.rotation.y=G.t*1.6;cup.position.y=2.6+Math.sin(G.t*2.5)*.3}
     const dist=Math.hypot(o.x-bike.x,o.z-bike.z);
     let next=o;
@@ -4383,7 +4391,7 @@ function updateVisuals(dt){
     hudBar(o,d);
     if(o){
       if(o.type==='refill'){$('#oT').textContent='Vuelve a la orxateria a por más horchata';$('#oS').textContent=`${d} m · punto azul del mapa`;$('#barI').style.width='100%';$('#barI').style.background='#2f86c9'}
-      else{$('#oT').textContent=o.via&&!o.via.done?`Pedido para ${o.who} · pasa por ${o.via.name}`:`Pedido para ${o.who}`;$('#oS').textContent=`${o.addr} · ${d} m · ${Math.ceil(o.left)} s`;const p=clamp(o.left/o.limit,0,1);$('#barI').style.width=p*100+'%';$('#barI').style.background=p>.5?'#2f86c9':p>.25?'#e9a23b':'#d9532b'}}
+      else{$('#oT').textContent=o.via&&!o.via.done?`Pedido para ${o.who} · extra: ${o.via.name} +${VIA_TIP} €`:`Pedido para ${o.who}`;$('#oS').textContent=`${o.addr} · ${d} m · ${timeTxt(o)}`;const p=clamp(o.left/o.limit,0,1);$('#barI').style.width=p*100+'%';$('#barI').style.background=p>.5?'#2f86c9':p>.25?'#e9a23b':'#d9532b'}}
     drawMini()}
 }
 
@@ -5123,7 +5131,7 @@ $('#mFree').addEventListener('click',()=>setMode('free'));
 // "Empezar en": first option = where the bike is (the orxateria before the first ride), then GOTO sorted by name; picking one
 // frames it behind the menu (photo-mode framing) and "Pasear" starts the ride there
 {const sel=$('#gotoSel'),col=new Intl.Collator('ca');const o0=document.createElement('option');o0.value='';sel.append(o0);
-  GOTO.map((g,i)=>[g[0],i]).sort((a,b)=>col.compare(a[0],b[0])).forEach(([n,i])=>{const o=document.createElement('option');o.value=i;o.textContent=n;sel.append(o)});
+  GOTO.map((g,i)=>[g[0],i,g]).filter(e=>isSight(e[2])).sort((a,b)=>col.compare(a[0],b[0])).forEach(([n,i])=>{const o=document.createElement('option');o.value=i;o.textContent=n;sel.append(o)});
   sel.addEventListener('change',()=>{G.preview=sel.value===''||!world?null:gotoView(+sel.value);modeUI()})}
 function startHere(){const v=$('#gotoSel').value;if(G.mode==='free'&&v!==''){$('#gotoSel').value='';G.preview=null;goTo(+v)}else play()}
 $('#bPause').addEventListener('click',pause);
