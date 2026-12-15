@@ -12,3 +12,10 @@ Modelos low poly descargados de Poly Pizza, reescalados a medidas reales, con ru
 | `van` (furgoneta) | [Generic Van](https://poly.pizza/m/BbRojf2v3H) | PuKkBuMXDD | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) |
 
 "Generic Van" de PuKkBuMXDD (Poly Pizza), CC BY 3.0, modificado (escala, ruedas, colores, oclusión, LOD).
+
+## Cartografía y accesos de transporte
+
+- [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright), datos bajo [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Viario, puntos de acceso, tramos de rampa, arbolado y mobiliario. Selección de elementos y transformación a coordenadas locales.
+- Ajuntament de València, [FGV Bocas](https://opendata.vlci.valencia.es/dataset/fgv-bocas) y [Parkings](https://opendata.vlci.valencia.es/dataset/parkings), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Consulta del 15 de diciembre de 2026. Posiciones reproyectadas, nombres normalizados y ajustes para adaptarlos al plano del juego.
+
+Las pendientes, dimensiones, rótulos y acabados son interpretaciones para el juego.

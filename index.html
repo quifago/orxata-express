@@ -120,7 +120,7 @@ body.pickfree #intro .fOnly{display:inline}
   <details>
     <summary>Acerca del mapa</summary>
     <div class="map">
-      <b>Un kilómetro alrededor de la plaça de l’Ajuntament.</b> Los edificios proceden del Catastro y las calles, árboles y quioscos de OpenStreetMap. Coches: modelos de Quaternius (CC0) y furgoneta de PuKkBuMXDD (CC BY 3.0), vía Poly Pizza.
+      <b>Un kilómetro alrededor de la plaça de l’Ajuntament.</b> Edificios del Catastro. Calles, árboles, quioscos y accesos adaptados de <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>. Bocas y aparcamientos adaptados del <a href="https://opendata.vlci.valencia.es/dataset/fgv-bocas" target="_blank" rel="noopener">Ajuntament de València</a> (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>). Coches: modelos de Quaternius (CC0) y furgoneta de PuKkBuMXDD (CC BY 3.0), vía Poly Pizza.
       <label class="lnk" for="fMap">Cargar otro GeoJSON</label>
     </div>
   </details>
@@ -2667,7 +2667,261 @@ const BUILD={busy:false,n:0,last:0,t0:0,tm:{},
     const bp=$('#bPlay'),el=bp&&bp.disabled?bp:$('#status');if(el)el.textContent='Construyendo la ciudad… '+Math.round(f*100)+' %';
     await new Promise(r=>setTimeout(r,0));this.last=performance.now()}};
 async function buildWorld(data){BUILD.busy=true;BUILD.n=0;BUILD.t0=BUILD.last=performance.now();BUILD.tm={};try{await buildWorld_(data)}finally{BUILD.busy=false;BUILD.tm.total=Math.round(performance.now()-BUILD.t0)}}
+/* Underground access. Coordinates in game metres. FGV idboca and OpenStreetMap
+   ramp ends, sources in CREDITS.md. Angles follow the pavement, not survey bearings. */
+const accessSites=[];
+function access(kind,name,x,z,degrees,length,width,id){
+  const a=degrees*D2R,c=Math.cos(a),s=Math.sin(a),l=length/2,w=width/2;
+  const point=(u,v)=>[x+u*c-v*s,z+u*s+v*c];
+  const along=(X,Z)=>(X-x)*c+(Z-z)*s,across=(X,Z)=>(Z-z)*c-(X-x)*s;
+  const dx=Math.abs(c)*l+Math.abs(s)*w,dz=Math.abs(s)*l+Math.abs(c)*w;
+  const site={kind,name,x,z,a,l,w,id,point,along,across,dx,dz};
+  accessSites.push(site);return site
+}
+function metro(name,rows){
+  for(const [id,x,z,a,lift] of rows)access(lift?'lift':'metro',name,x,z,a,lift?2.45:6.8,lift?2.1:2.9,id)
+}
+metro('Àngel Guimerà',[[1,-765.13,-112.91,-121],[2,-738.47,.96,61],[3,-673.97,14.56,-63],[4,-933.11,-43.5,63],[5,-900.63,-21.27,-99]]);
+metro('Alameda',[[8,808.69,-354.66,147],[9,830.95,-321.32,-32]]);
+metro('Bailén',[[24,-238.54,647.09,-72],[25,-265.1,634.47,108],[26,-303.19,806.54,-72],[116,-285.02,726.64,15],[117,-261.85,733.6,195]]);
+metro('Colón',[[41,471.97,-63.51,-67],[42,408.72,19.39,138]]);
+metro('Plaça Espanya',[[87,-464.22,396.03,-135],[88,-497.55,439.12,142]]);
+metro('Xàtiva',[[106,-39.94,262.81,16],[107,23.39,248.56,98],[108,-2.18,274.56,-164],[109,-115.19,207.76,17]]);
+metro('Alacant',[[9743911799,-71.4,526.77,180],[10075819102,-87.4,526.89,90,true],[3420403043,-105.35,684.98,105]]);
+metro('Russafa',[[13101963485,577.38,645.59,58],[13101963490,579.86,649.91,58,true]]);
+// Surface end first, underground end second, including exit-only ramps.
+function parking(name,rows){
+  for(const [x,z,X,Z,out] of rows)access(out?'exit':'entry',name,(x+X)/2,(z+Z)/2,Math.atan2(Z-z,X-x)/D2R,Math.hypot(X-x,Z-z),3.12)
+}
+parking('Sant Agustí',[[-245,169.6,-265.28,162.62],[-298.74,-99.96,-297.98,-73.13],[-325.37,70.71,-307.27,81.32,true],[-367.91,149.18,-346.51,161.33,true]]);
+parking('Av. de l’Oest',[[-299.81,-163.59,-299.61,-144.57],[-302.83,-143.02,-303.28,-163.02,true]]);
+parking('Glorieta · Pau',[[547.33,-540.56,539.97,-520.1],[546.01,-342.8,548.94,-358.78],[525.7,-490,517.85,-471,true]]);
+const underpass=access('tunnel','Grans Vies',-198,726.3,6.8,166,12.6);
+// Beyond the east portal the slip road curves north into Germanies.
+// The same piecewise centreline drives terrain cuts, railings and collisions.
+const bendKnots=[-83,46,51,56,61,66,71,76,83];
+const bend=u=>{const t=Math.max(0,u-46);return t<25?-.012*t*t:-7.5-.6*(t-25)};
+const shaftCuts=[];
+{
+  const h=underpass,{point,along,across}=h;
+  h.point=(u,v)=>point(u,v+bend(u));
+  h.across=(x,z)=>across(x,z)-bend(along(x,z));
+  for(let i=1;i<bendKnots.length;i++){
+    const a=bendKnots[i-1],b=bendKnots[i],mid=(a+b)/2,slope=(bend(b)-bend(a))/(b-a);
+    const [x,z]=h.point(mid,0);
+    shaftCuts.push({x,z,dx:(b-a)/2+2,dz:17,l:(b-a)/2,w:h.w,
+      along:(X,Z)=>along(X,Z)-mid,across:(X,Z)=>across(X,Z)-bend(a)-(along(X,Z)-a)*slope})
+  }
+}
+function tunnelFloor(u){
+  const t=clamp((83-Math.abs(u))/37,0,1);
+  return -5.9*t*t*(3-2*t)
+}
+function streetLevel(x,z){
+  const h=underpass;
+  return world?.data?.label==='OpenStreetMap'&&Math.abs(z-h.z)<18&&Math.abs(h.across(x,z))<=h.w?tunnelFloor(h.along(x,z)):0
+}
+function nearAccess(x,z,m){
+  return accessSites.some(h=>Math.abs(x-h.x)<h.dx+m&&Math.abs(z-h.z)<h.dz+m&&
+    Math.abs(h.along(x,z))<h.l+m&&Math.abs(h.across(x,z))<h.w+m)
+}
+// Cut roads, paving, paint and kerbs once at load time. Retain normals, colour
+// and asphalt UVs by interpolating complete vertices at each clipping edge.
+function cutRoads(P,N,C,U){
+  const grid=new Grid(32);
+  for(const h of [...accessSites.filter(h=>h.kind!=='lift'&&h!==underpass),...shaftCuts])grid.add(h,h.x-h.dx,h.z-h.dz,h.x+h.dx,h.z+h.dz);
+  const end=P.length;
+  for(let i=0;i<end;i+=9){
+    const x0=Math.min(P[i],P[i+3],P[i+6]),x1=Math.max(P[i],P[i+3],P[i+6]);
+    const z0=Math.min(P[i+2],P[i+5],P[i+8]),z1=Math.max(P[i+2],P[i+5],P[i+8]);
+    let pieces;
+    for(const h of grid.query(x0,z0,x1,z1)){
+      if(x0>h.x+h.dx||x1<h.x-h.dx||z0>h.z+h.dz||z1<h.z-h.dz)continue;
+      if(!pieces)pieces=[[i,i+3,i+6].map(j=>[...P.slice(j,j+3),...N.slice(j,j+3),...C.slice(j,j+3),...(U?U.slice(j*2/3,j*2/3+2):[])])];
+      const next=[];
+      for(let poly of pieces){
+        for(const [axis,sign,r] of [[h.along,1,h.l],[h.along,-1,h.l],[h.across,1,h.w],[h.across,-1,h.w]]){
+          const inside=[],outside=[];
+          let a=poly.at(-1),d=axis(a[0],a[2])*sign-r;
+          for(const b of poly){
+            const e=axis(b[0],b[2])*sign-r;
+            if((d>0)!==(e>0)){
+              const q=a.map((v,k)=>v+(b[k]-v)*d/(d-e));inside.push(q);outside.push(q)
+            }
+            (e>0?outside:inside).push(b);a=b;d=e
+          }
+          if(outside.length>=3)next.push(outside);
+          poly=inside;if(poly.length<3)break
+        }
+      }
+      pieces=next
+    }
+    if(!pieces)continue;
+    let j=i;
+    for(const poly of pieces)for(let k=2;k<poly.length;k++){
+      for(const v of [poly[0],poly[k-1],poly[k]]){
+        for(let n=0;n<3;n++){P[j+n]=v[n];N[j+n]=v[n+3];C[j+n]=v[n+6]}
+        if(U){U[j*2/3]=v[9];U[j*2/3+1]=v[10]}
+        j+=3
+      }
+      j=P.length
+    }
+    if(j===i)for(let k=3;k<9;k++)P[i+k]=P[i+k%3]
+  }
+}
+function accessGround(real){
+  ground.geometry.dispose();
+  const outline=new THREE.Shape();
+  outline.absarc(0,0,1600,0,Math.PI*2,false);
+  if(real)for(const h of accessSites)if(h.kind!=='lift'){
+    const hole=new THREE.Path();
+    const knots=h===underpass?bendKnots:[-h.l,h.l];
+    for(const side of [-1,1])for(const u of side<0?knots:knots.slice().reverse()){
+      const [x,z]=h.point(u,side*h.w);
+      if(side<0&&u===-h.l)hole.moveTo(x,-z);else hole.lineTo(x,-z)
+    }
+    hole.closePath();outline.holes.push(hole)
+  }
+  ground.geometry=new THREE.ShapeGeometry(outline,36).rotateX(-Math.PI/2)
+}
+function buildAccess(group,circ,seg){
+  const stone='#ddd0b6',iron='#254550',teal='#087d8d',white='#fff5dc',amber='#ffba48',night='#101d31';
+  world.accessModels=[];
+  const unit=new THREE.BoxGeometry(),solid=lam({vertexColors:true}),light=new THREE.MeshBasicMaterial({vertexColors:true});
+  const cubes=new Map(),signs=new Map();
+  for(const h of accessSites){
+    const {w,l,kind,name}=h,parts=new THREE.Group();
+    function box(x,y,z,L,H,W,color,angle=0,lit=false){
+      if(!cubes.has(color)){
+        const g=unit.clone(),c=new THREE.Color(color),colors=[];
+        for(let i=0;i<24;i++)colors.push(c.r,c.g,c.b);
+        g.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));cubes.set(color,g)
+      }
+      const m=new THREE.Mesh(cubes.get(color),lit?light:solid);
+      m.position.set(x,y,z);m.scale.set(L,H,W);m.rotation.z=angle;parts.add(m)
+    }
+    function sign(x,y,z,width,height,mark,label,bg,dir=-1){
+      const key=mark+label;
+      if(!signs.has(key)){
+        const map=canvasTex(512,128,g=>{
+          g.fillStyle=bg;g.fillRect(0,0,512,128);
+          g.fillStyle=white;g.fillRect(6,6,500,116);g.fillStyle=bg;g.fillRect(10,10,492,108);
+          g.textAlign='center';g.textBaseline='middle';g.fillStyle='#fff';
+          if(mark==='M'){g.fillStyle='#cf332e';g.beginPath();g.arc(66,64,47,0,7);g.fill();g.fillStyle='#fff'}
+          g.font='900 72px Arial';g.fillText(mark,66,68);
+          g.font='bold 49px Arial';g.fillText(label,308,67,369)
+        },false);
+        signs.set(key,new THREE.MeshBasicMaterial({map}))
+      }
+      const m=new THREE.Mesh(new THREE.PlaneGeometry(width,height),signs.get(key));
+      m.rotation.y=dir*Math.PI/2;m.position.set(x,y,z);parts.add(m)
+    }
+    function fence(u,v,U,V){
+      const [ax,az]=h.point(u,v),[bx,bz]=h.point(U,V);
+      seg.add({ax,az,bx,bz,opaqueTop:0},Math.min(ax,bx)-1,Math.min(az,bz)-1,Math.max(ax,bx)+1,Math.max(az,bz)+1)
+    }
+    function obstacle(u,v,r){
+      const [x,z]=h.point(u,v);circ.add({x,z,r},x-r,z-r,x+r,z+r)
+    }
+    if(kind==='tunnel'){
+      // Glazed lower walls, limestone coping, recessed lighting and rail deck.
+      for(let i=-83;i<83;i++){
+        const a=tunnelFloor(i),b=tunnelFloor(i+1),y=(a+b)/2,x=i+.5;
+        const angle=Math.atan(b-a),length=Math.hypot(1,b-a)+.012;
+        box(x,y-.05,0,length,.18,2*w,Math.abs(x)<46?'#4a5363':'#77777a',angle);
+        if((i+84)%6<3)box(x,y+.051,0,length,.012,.14,white,angle);
+        for(const s of [-1,1]){
+          box(x,y+.06,s*(w-.58),length,.16,1.14,stone,angle);
+          box(x,y+.052,s*(w-1.42),length,.018,.12,white,angle);
+          box(x,y/2-.06,s*w,1.01,Math.abs(y)+.56,.36,i%3?'#dac9ac':'#c9b799');
+          box(x,y+.5,s*(w-.19),length,.51,.06,teal,angle);
+          box(x,y+.83,s*(w-.19),length,.08,.07,amber,angle)
+        }
+      }
+      for(const s of [-1,1]){
+        for(let k=1;k<bendKnots.length;k++){
+          const a=bendKnots[k-1],b=bendKnots[k],x=(a+b)/2;
+          fence(a,s*w,b,s*w);
+          box(x,.27,s*w,b-a,.38,.54,stone);
+          box(x,.96,s*w,b-a,.08,.09,iron)
+        }
+        for(let i=-82;i<=82;i++)obstacle(i,s*w,.21);
+        for(let i=-82;i<=82;i+=2)box(i,.7,s*w,.08,.58,.08,iron);
+        for(let i=-44;i<46;i+=4){
+          box(i,-1.03,s*4.3,3.8,.24,.52,iron);
+          box(i,-1.18,s*4.3,3.4,.07,.29,'#ffe5a1',0,true);
+          box(i,-3.35,s*6.08,.1,4.7,.1,'#968c78')
+        }
+        box(s*46,-.17,0,.7,1.56,13.3,stone);
+        box(s*46,-.76,0,.74,.19,12.42,teal);
+        sign(s*46.38,-.1,0,4,.93,'↓',s<0?'Germanies':'Ramón y Cajal','#1b5367',s)
+      }
+      box(0,-.28,0,92,1.02,12.7,'#65656b');
+      for(let i=-44;i<46;i+=4)box(i,-.93,0,.29,.32,12.4,'#455064');
+      for(let i=-30;i<=30;i+=10)for(const d of [-.8,.8])box(i+d,.31,0,.13,.18,12.6,iron)
+    }else{
+      // Decorative wells are solid at street level for physics and routing.
+      for(const s of [-1,1]){fence(-l,w*s,l,w*s);fence(l*s,-w,l*s,w)}
+      const n=Math.ceil((l-w)*2/.9);
+      for(let i=0;i<=n;i++)obstacle((2*i/n-1)*(l-w),0,w);
+      if(kind==='lift'){
+        box(0,1.36,0,2*l,2.7,2*w,'#6b9299');
+        for(const s of [-1,1])for(const d of [-1,1])box(s*l,1.35,d*w,.11,2.7,.11,iron);
+        box(0,2.76,0,2*l+.22,.18,2*w+.2,iron);
+        box(-l,1.15,0,.1,2.28,1.46,'#bfc9be');box(-l-.06,1.15,0,.03,2.28,.04,iron);
+        sign(-l-.08,2.51,0,1.82,.43,'M',name,'#273949')
+      }else{
+        const metro=kind==='metro',depth=metro?2.45:3.1;
+        for(const s of [-1,1]){
+          box(0,-depth/2+.18,s*w,2*l,depth+.45,.19,stone);
+          box(0,.38,s*w,2*l,.14,.29,metro?iron:teal);
+          const n=Math.ceil(2*l/1.6);
+          for(let j=0;j<=n;j++)box(-l+j*2*l/n,.77,s*w,.07,.81,.07,iron);
+          for(const y of [.65,1.12])box(0,y,s*w,2*l+.09,.07,.07,iron);
+          if(metro){
+            box(0,.77,s*w,2*l,.6,.035,'#7c9da1');
+            box(0,.93-depth/2,s*(w-.2),Math.hypot(2*l,depth),.075,.075,'#ccc8b7',-Math.atan(depth/(2*l)))
+          }
+        }
+        box(l,-depth/2+.42,0,.26,depth+1,2*w,night);
+        box(l,1.09,0,.12,.1,2*w+.2,iron);
+        if(metro){
+          for(let j=0;j<20;j++){
+            const x=-l+(j+.5)*l/10,y=.04-j*depth/20;
+            box(x,y-.12,0,l/10+.01,.23,w*2-.18,j<7?'#bfb6a4':j<14?'#817d78':'#464852');
+            box(x-l/20,y,0,.045,.02,w*2-.25,j<5?white:'#999086')
+          }
+          box(-l-.32,.06,0,.55,.027,2*w,amber)
+        }else{
+          const ang=-Math.atan(depth/(2*l)),L=Math.hypot(2*l,depth);
+          box(0,-depth/2-.05,0,L,.19,2*w-.1,'#525767',ang);
+          for(const s of [-1,1])box(0,-depth/2+.06,s*1.18,L,.018,.11,amber,ang);
+          box(l-2.25,.25,0,4.6,.32,2*w,stone);
+          box(l-4.58,.03,0,.1,.15,2*w,'#ffd991',0,true);
+          box(-l+.27,.5,0,.12,.09,2*w-.2,white);
+          for(let j=-3;j<=3;j++)box(-l+.27,.5,j*.4,.13,.095,.2,'#cd4832')
+        }
+        const u=-l+.18;
+        for(const s of [-1,1])box(u,1.5,s*w,.115,3,.115,iron);
+        box(u,2.85,0,.23,.79,2*w+.23,iron);
+        for(const d of [-1,1])sign(u+d*.12,2.85,0,2*w+.13,.74,metro?'M':kind==='entry'?'P':'↗',metro?name:kind==='exit'?'Eixida':name,metro?'#233647':kind==='exit'?'#ad3c30':'#1455a0',d)
+      }
+    }
+    const model=mergeByMaterial(parts);
+    if(h===underpass)for(const mesh of model.children){
+      const g=mesh.geometry,pos=g.attributes.position;
+      for(let j=0;j<pos.count;j++)pos.setZ(j,pos.getZ(j)+bend(pos.getX(j)));
+      g.computeVertexNormals();g.computeBoundingSphere()
+    }
+    model.name=kind+' · '+name;model.position.set(h.x,0,h.z);model.rotation.y=-h.a;
+    group.add(model);
+    world.accessModels.push({model,h})
+  }
+}
+
 async function buildWorld_(data){
+  const real=data.label==='OpenStreetMap';
+  accessGround(real);
   if(world){scene.remove(world.group);world.group.traverse(o=>{if(o.geometry&&!o.userData.keep)o.geometry.dispose()})}
   const group=new THREE.Group();scene.add(group);
   const seg=new Grid(16),circ=new Grid(16),bgr=new Grid(32);
@@ -2777,7 +3031,13 @@ async function buildWorld_(data){
       for(let d=(8-acc%8)%8;d<l;d+=8){const e=Math.min(l,d+3),a=[p[0]+ux*d,p[1]+uz*d],b=[p[0]+ux*e,p[1]+uz*e];
         for(const v of[[a[0]+ox,a[1]+oz],[b[0]-ox,b[1]-oz],[a[0]-ox,a[1]-oz],[a[0]+ox,a[1]+oz],[b[0]+ox,b[1]+oz],[b[0]-ox,b[1]-oz]])push(v[0],.045,v[1],col,0,-1)}
       acc+=l}}
-  for(const[k,bk]of Object.entries(BK)){if(!bk.P.length)continue;const m=mk(bk.P,bk.N,bk.C,k==='asph'?roadUV:null,MAT['flat_'+k],false);m.material.polygonOffset=true;m.material.polygonOffsetFactor=-1;m.material.polygonOffsetUnits=-1}
+  if(real){
+    buildAccess(group,circ,seg);
+    data.trees=data.trees.filter(t=>!nearAccess(t.x,t.z,1.45)&&!accessSites.some(h=>h.kind==='entry'&&Math.abs(h.along(t.x,t.z)+h.l+2)<3&&Math.abs(h.across(t.x,t.z))<2.8))
+  }
+  for(const[k,bk]of Object.entries(BK)){if(!bk.P.length)continue;
+    if(real)cutRoads(bk.P,bk.N,bk.C,k==='asph'?roadUV:null);
+    const m=mk(bk.P,bk.N,bk.C,k==='asph'?roadUV:null,MAT['flat_'+k],false);m.material.polygonOffset=true;m.material.polygonOffsetFactor=-1;m.material.polygonOffsetUnits=-1}
   // landmarks (fountains etc.)
   for(const lm of data.landmarks||[]){const g=lm.make();g.position.set(lm.x,0,lm.z);group.add(g);if(lm.r){circ.add({x:lm.x,z:lm.z,r:lm.r},lm.x-lm.r,lm.z-lm.r,lm.x+lm.r,lm.z+lm.r);data.trees=data.trees.filter(t=>Math.hypot(t.x-lm.x,t.z-lm.z)>lm.r+.6)}
     for(const[ox,oz,cr]of lm.circ||[]){const X=lm.x+ox,Z=lm.z+oz;circ.add({x:X,z:Z,r:cr},X-cr,Z-cr,X+cr,Z+cr);data.trees=data.trees.filter(t=>Math.hypot(t.x-X,t.z-Z)>cr+.6)}}
@@ -2799,7 +3059,7 @@ async function buildWorld_(data){
            kq(A(t0,hw,ry),A(t1,hw,ry),A(t1,hw,.12),A(t0,hw,.12),[-ox,0,-oz],kc);
            kq(A(t0,hw,.12),A(t1,hw,.12),A(t1,hw+.22,.12),A(t0,hw+.22,.12),[0,1,0],kc);
            kq(A(t0,hw-.3,ry),A(t1,hw-.3,ry),A(t1,hw,ry),A(t0,hw,ry),[0,1,0],gc)}}}}
-   if(KP.length){const m=mk(KP,KN,KC,null,KERBM,false);m.material.polygonOffset=true;m.material.polygonOffsetFactor=-2;m.material.polygonOffsetUnits=-2;world.kerbTris=KP.length/9}}
+   if(KP.length){if(real)cutRoads(KP,KN,KC,null);const m=mk(KP,KN,KC,null,KERBM,false);m.material.polygonOffset=true;m.material.polygonOffsetFactor=-2;m.material.polygonOffsetUnits=-2;world.kerbTris=KP.length/9}}
   world.namedAreas=data.areas.filter(a=>a.name).map(a=>{let x0=1e9,z0=1e9,x1=-1e9,z1=-1e9;for(const p of a.pts){x0=Math.min(x0,p[0]);x1=Math.max(x1,p[0]);z0=Math.min(z0,p[1]);z1=Math.max(z1,p[1])}return{...a,bb:[x0,z0,x1,z1]}});
   await BUILD.y('kerbs',0.62);
   // trees: species from tags or street context (avenues: plane trees; old-town streets and squares: bitter orange trees);
@@ -2828,7 +3088,7 @@ async function buildWorld_(data){
   {const L=[];for(const r of data.roads){if(r.w<6||/foot|path|steps|cycle|pedestrian|corridor|living/.test(r.kind)||/^Plaça de l'Ajuntament$/.test(r.name||''))continue;let acc=7,side=1;
      for(let i=0;i<r.pts.length-1&&L.length<5000;i++){const p=r.pts[i],q=r.pts[i+1],dx=q[0]-p[0],dz=q[1]-p[1],l=Math.hypot(dx,dz);if(l<.01)continue;
        while(acc<l){const o=r.w/2+1.2,x=p[0]+dx*acc/l-dz/l*o*side,z=p[1]+dz*acc/l+dx/l*o*side;
-         if(Math.hypot(x,z)<MAPR&&!onRoad(x,z,.3)&&!blocked(x,z,.7)&&!inPlaza(x,z))L.push([x,z]);side=-side;acc+=21}acc-=l}}
+         if(Math.hypot(x,z)<MAPR&&(!real||!nearAccess(x,z,.65))&&!onRoad(x,z,.3)&&!blocked(x,z,.7)&&!inPlaza(x,z))L.push([x,z]);side=-side;acc+=21}acc-=l}}
    if(L.length){const lm=[kit?[kit.lamp,streetMat]:[LAMP.iron,lam({color:'#22272a'})],[LAMP.glass,lam({color:'#f3e9cf',emissive:'#5a4a2a'})]];
      for(const[geo,mat]of lm){const im=new THREE.InstancedMesh(geo,mat,L.length);im.userData.keep=true;im.castShadow=true;L.forEach(([x,z],i)=>{m4.makeTranslation(x,0,z);im.setMatrixAt(i,m4)});im.computeBoundingSphere();group.add(im)}
      for(const[x,z]of L)circ.add({x,z,r:.15},x-.2,z-.2,x+.2,z+.2)}}
@@ -2843,7 +3103,9 @@ async function buildWorld_(data){
   // out, on open ground facing the street, so the chase camera sits clear of the awning; street life keeps out of that corridor
   const fx=Math.sin(best),fz=Math.cos(best),sd=clamp(bd-3,5,SPAWND);
   stand.rotation.y=best;world.pickup=[st[0]+fx*PICKD,st[1]+fz*PICKD];world.spawn=[st[0]+fx*sd,st[1]+fz*sd];
-  world.clear=[];for(let k=-1;k<=7;k++)world.clear.push([st[0]+fx*k*2,st[1]+fz*k*2,3.5]);
+  world.clear=[];
+  if(real)for(let u=-84;u<=84;u+=6)world.clear.push([...underpass.point(u,0),8]);
+  for(let k=-1;k<=7;k++)world.clear.push([st[0]+fx*k*2,st[1]+fz*k*2,3.5]);
   scene.add(stand);
   world.life=buildLife({data,group,rseg,circ,FE,onRoad,inPlaza,PED,kit,carGeos:await CAR_MODELS});
   // doorsteps for deliveries
@@ -4437,7 +4699,8 @@ const GOTO=[['Ajuntament',15,-12,-80,-12],['Mercat Central',-175,-495,-225,-425]
   ['Teatro Principal', 159.9, -75, 159, -88],
   ['Palacio de Justicia', 584, -275, 575, -254.55],
   ['Torres de Serranos', 38, -1094, 22.1, -1052.7],
-  ['Correos',25,-23,81,-26,'tour'],['El Micalet',51,-568,59,-624,'tour'],['Edifici Ylario',318,106,333,83,'shop']];
+  ['Correos',25,-23,81,-26,'tour'],['El Micalet',51,-568,59,-624,'tour'],['Edifici Ylario',318,106,333,83,'shop'],
+  ['Túnel de les Grans Vies',...underpass.point(-89,2.4),...underpass.point(0,2.4),'tour']];
 function goTo(i){const g=GOTO[i];if(!g||!world)return;const[,,,lx,lz]=g,p=viaSpot(i);
   if(!p)return;setMode('free');play();bike.x=p[0];bike.z=p[1];bike.h=Math.atan2(lx-p[0],lz-p[1]);bike.v=0;bike.steer=0;camPos.set(bike.x-Math.sin(bike.h)*6,3,bike.z-Math.cos(bike.h)*6);SIGN.cur=null}
 
@@ -4503,7 +4766,7 @@ function glance(dt,sp,reset){
     const hx=Math.sin(bike.h),hz=Math.cos(bike.h);
     let best=null,score=0,weight=0,side=0;
     for(const g of GOTO){
-      if(g[5]==='shop'||g[0]==='Plaça Redona')continue;
+      if(g[5]==='shop'||g[0]==='Túnel de les Grans Vies'||g[0]==='Plaça Redona')continue;
       const dx=g[3]-bike.x,dz=g[4]-bike.z,d=Math.hypot(dx,dz);
       if(d<3||d>78)continue;
       const front=(dx*hx+dz*hz)/d;
@@ -4571,6 +4834,12 @@ function updateCamera(dt){
   const pitch=Math.min((-3.2+15*lift)*D2R,camera.fov*D2R*.46-Math.atan2(CAM.y,CAM.d));
   camLook.y=THREE.MathUtils.lerp(base,CAM.y+ahead*Math.tan(pitch),space);
   camLook.x+=hz*ahead*gaze.pan*space;camLook.z-=hx*ahead*gaze.pan*space;
+  const level=streetLevel(bike.x,bike.z),rear=streetLevel(camPos.x,camPos.z);
+  if(level<0||rear<0){
+    // Follow the ramp at both ends of the boom and stay under the lintel.
+    camPos.y=rear+Math.min(CAM.y,3.55);
+    camLook.y+=level+(level-rear)*Math.max(0,ahead-CAM.d)/Math.max(CAM.d,1)
+  }
   camera.position.copy(camPos);camera.lookAt(camLook);camera.rotateZ(-bike.lean*.1);CAM.last.copy(camPos);
   STREAKS.visible=true;STREAKS.position.copy(camera.position);STREAKS.quaternion.copy(camera.quaternion);STREAKS.material.uniforms.uS.value=sp;
 }
@@ -4657,7 +4926,7 @@ function drawMiniBase(){
    ~40 units tall, ground at y=40; MINI_ICONS.u canvas px per unit (bigger relative size when #mini is shown small on phones).
    Anchors are the real model / Catastro footprint centroids in map metres; dx,dy (units) shift an icon on screen (grouped pairs);
    minor icons are left out on the small phone minimap. Monuments just outside the circle (< 1.6× radius) get a small faded copy on the rim. */
-const MINI_LM=[{x:-99.5,z:-21.3,i:'ajun'},{x:81.2,z:25.8,i:'correos'},{x:59,z:-624,i:'micalet'},{x:108,z:-665,i:'seu',minor:true},
+const MINI_LM=[{x:-198,z:726.3,i:'tunel'},{x:-99.5,z:-21.3,i:'ajun'},{x:81.2,z:25.8,i:'correos'},{x:59,z:-624,i:'micalet'},{x:108,z:-665,i:'seu',minor:true},
   {x:-183.6,z:-523.1,i:'llotja'},{x:-221,z:-424.5,i:'mercat'},{x:128.8,z:-731.2,i:'basilica'},{x:-75,z:315,i:'nord'},
   {x:13.4,z:340.4,i:'bous'},{x:679,z:85.3,i:'colon'},{x:0.3,z:-471.8,i:'catalina',dx:-4},{x:0.3,z:-471.8,i:'orxata',dx:9,dy:7},
   {x:-325,z:115,i:'agusti'},{x:239.7,z:-95.9,i:'banco'},{x:-255.4,z:-507.9,i:'joans'},{x:127.6,z:-315,i:'dosaguas'},{x:-653,z:-671.85,i:'quart'},
@@ -4788,6 +5057,10 @@ const MINI_DRAW=(()=>{
       for(const x of[1,29]){sh(g,ST,R(x,5,12,24));shade(g,x+9,5,3,24);sh(g,ST2,R(x-.7,3,13.4,3));
         for(const y of[9,15,22])for(const u of[2,7])win(g,R(x+u,y,2.5,4));
         for(const u of[1,6,11])spike(g,x+u,0,3)}}},
+    tunel:{w:40,h:30,d:g=>{
+      sh(g,ST,R(1,8,38,21));sh(g,TI,R(0,6,40,5));win(g,arch(8,12,24,17));
+      for(const x of [4,12,20,28,36])ln(g,[[x,1],[x,6]],1.5);
+      ln(g,[[1,2],[39,2]],1.5);ln(g,[[13,29],[18,21]],2,W);ln(g,[[27,29],[22,21]],2,W)}},
     serranos:{w:44,h:36,d:g=>{
       sh(g,ST2,R(12,10,20,25));merlons(g,14,30,10,ST);
       win(g,pointed(18,20,8,15));sh(g,BR,R(20,13,4,4));
@@ -4967,7 +5240,10 @@ function updateVisuals(dt){
   if(G.state==='play'&&input.up)bike.crank+=Math.abs(bike.v)*dt*1.25+dt*1.5;
   if(!PH.on||PH.live)bike.wheel+=bike.v*dt/.34;for(const w of wheels)w.rotation.x=bike.wheel; // photo mode with the action paused: the bike stands still
   const tl=clamp(-(bike.yaw||0)*Math.abs(bike.v)*.06,-.45,.45);bike.lean+=(tl-bike.lean)*(1-Math.exp(-dt*6));
-  B3.position.set(bike.x,0,bike.z);B3.rotation.y=bike.h;lean.rotation.z=bike.lean;if(RIG)poseRig();else poseLegs();
+  const level=streetLevel(bike.x,bike.z);
+  B3.position.set(bike.x,level,bike.z);
+  const grade=level<0?streetLevel(bike.x+.5*Math.sin(bike.h),bike.z+.5*Math.cos(bike.h))-streetLevel(bike.x-.5*Math.sin(bike.h),bike.z-.5*Math.cos(bike.h)):0;
+  B3.rotation.set(-Math.atan(grade),bike.h,0,'YXZ');lean.rotation.z=bike.lean;if(RIG)poseRig();else poseLegs();
   const o=G.order,show=G.state==='play'&&o&&!PH.on,pend=!!(o&&o.via&&!o.via.done);target.visible=!!(show&&o.type==='deliver');guide.visible=!!show;
   viaMark.visible=!!(show&&pend);if(viaMark.visible){viaMark.position.set(o.via.x,0,o.via.z);viaMark.userData.ring.material.opacity=.62+.25*Math.sin(G.t*2.4)}
   if(show){routeStep(o);if(o.type==='deliver'){target.position.set(o.x,0,o.z);const cup=target.userData.cup;cup.rotation.y=G.t*1.6;cup.position.y=2.6+Math.sin(G.t*2.5)*.3}
@@ -4978,7 +5254,12 @@ function updateVisuals(dt){
       if((p.x-bike.x)**2+(p.z-bike.z)**2>16){next=p;break}
     }
     const psi=Math.atan2(next.x-bike.x,next.z-bike.z);let rel=psi-bike.h;rel=Math.atan2(Math.sin(rel),Math.cos(rel));const maxTurn=Math.min(1.05,.74*camera.aspect),pa=bike.h+clamp(rel,-maxTurn,maxTurn);
-    guide.position.set(bike.x+Math.sin(pa)*4.2,0,bike.z+Math.cos(pa)*4.2);guide.rotation.y=psi;
+    const gx=bike.x+Math.sin(pa)*4.2,gz=bike.z+Math.cos(pa)*4.2;
+    guide.position.set(gx,0,gz);guide.rotation.y=psi;
+    for(const m of guide.children){
+      const offset=streetLevel(gx+Math.sin(psi)*m.position.z,gz+Math.cos(psi)*m.position.z);
+      m.position.y=.07+(level<0&&offset===0?level:offset)
+    }
     const fade=clamp((dist-5)/8,0,1);guide.children.forEach((m,i)=>{const w=Math.max(0,Math.sin(G.t*3.6-i*1.0));m.material.opacity=(.52+.44*w*w)*fade})}
   FX.t.value=G.t;WIND.value=G.t;LIFE.bike.value.set(bike.x,0,bike.z);LIFE.cam.value.copy(camera.position);FX.ps.value=renderer.getDrawingBufferSize(_c2).y/(2*Math.tan(camera.fov*D2R/2));MOTES.material.uniforms.ps.value=FX.ps.value;
   updateStreetSign(dt);
@@ -5091,6 +5372,9 @@ async function chunkify(w){const grp=w.group,ck=[],t0=performance.now(),kids=grp
   NS.actors.children=[B3,...ck.filter(c=>c.cat==='ped'||c.cat==='pig').map(c=>c.o)];
   w.ck=ck;w.ckMs=Math.round(performance.now()-t0);applyTierToWorld()}
 function cullChunks(){const ck=world&&world.ck;if(!ck)return;const p=camera.position,f=PH.on?PH.dist:Q.t.dist*SHED[Q.shed].d,lodD=PH.on?PH.lodD:Q.t.lodD;
+  if(world.accessModels)for(const {model,h} of world.accessModels){
+    model.visible=h===underpass||(p.x-h.x)**2+(p.z-h.z)**2<(180*f+h.l)**2
+  }
   for(let i=0;i<ck.length;i++){const c=ck[i],dx=c.x-p.x,dz=c.z-p.z;const d2=dx*dx+dz*dz;c.o.visible=d2<(CAT[c.cat].d*f+c.r)**2;
     if(c.cat==='ped'&&c.o.visible){
       // Independent geometry per cell, shared base buffers. Shadows use the same pose and LOD.
@@ -5422,7 +5706,7 @@ function photoFly(dt){if(PH.cine)return;const K=PH.keys,J=PH.joy;
   _pv.set(sy*cp*f-cy*s,sp*f+u,cy*cp*f+sy*s);const l=_pv.length();if(l>1)_pv.multiplyScalar(1/l);
   const spd=clamp(9+PH.pos.y*.22,9,80)*(K.fast?4:1)*(K.slow?.2:1);_pv.multiplyScalar(spd);
   PH.vel.lerp(_pv,1-Math.exp(-dt*(l>0?4:6)));PH.pos.addScaledVector(PH.vel,dt);
-  PH.pos.y=clamp(PH.pos.y,.3,400);const R=Math.hypot(PH.pos.x,PH.pos.z);if(R>MAPR){PH.pos.x*=MAPR/R;PH.pos.z*=MAPR/R}
+  PH.pos.y=clamp(PH.pos.y,streetLevel(PH.pos.x,PH.pos.z)+.3,400);const R=Math.hypot(PH.pos.x,PH.pos.z);if(R>MAPR){PH.pos.x*=MAPR/R;PH.pos.z*=MAPR/R}
   PH.tp=clamp(PH.tp,-1.5,1.5);PH.tf=clamp(PH.tf,15,90);
   const k=1-Math.exp(-dt*16),kf=1-Math.exp(-dt*10);PH.yaw+=(PH.ty-PH.yaw)*k;PH.pitch+=(PH.tp-PH.pitch)*k;PH.roll+=(PH.tr-PH.roll)*kf;PH.fov+=(PH.tf-PH.fov)*kf}
 function photoCam(){const cp=Math.cos(PH.pitch);camera.position.copy(PH.pos);_pv.set(Math.sin(PH.yaw)*cp,Math.sin(PH.pitch),Math.cos(PH.yaw)*cp).add(PH.pos);
@@ -5433,12 +5717,14 @@ function photoKey(e,down){if(PH.cine)return;const c=e.code;PH.keys.fast=e.shiftK
   const m=PKEYS[c];if(m){PH.keys[m]=down;e.preventDefault();if(e.target&&e.target.type==='range')e.target.blur()}
   if(c==='AltLeft'||c==='AltRight')e.preventDefault();
   if(down&&c==='KeyP'&&!e.repeat)cycleBrush();if(down)photoWake()}
-function photoBike(){const h=bike.h;photoAim(bike.x-Math.sin(h)*5.2,2.5,bike.z-Math.cos(h)*5.2,bike.x+Math.sin(h)*4,1.1,bike.z+Math.cos(h)*4);PH.tr=PH.roll=0;PH.tf=PH.fov=55;photoUI()}
+function photoBike(){const h=bike.h,x=bike.x-Math.sin(h)*5.2,z=bike.z-Math.cos(h)*5.2;
+  photoAim(x,streetLevel(x,z)+2.5,z,bike.x+Math.sin(h)*4,streetLevel(bike.x,bike.z)+1.1,bike.z+Math.cos(h)*4);PH.tr=PH.roll=0;PH.tf=PH.fov=55;photoUI()}
 // landmark framing: back off from GOTO's viewpoint (away from the monument) and up, looking at its upper body
 function gotoView(i){const g=GOTO[i];if(!g)return null;const[,x,z,lx,lz]=g,dx=lx-x,dz=lz-z,L=Math.hypot(dx,dz)||1,ux=dx/L,uz=dz/L;let px=x,pz=z;
   if(i===1)return{name:g[0],pos:[-161,22,-467],look:[-220,10,-437],fov:60};
   if(i===2)return{name:g[0],pos:[-227,14,-485],look:[-185,12,-528],fov:63};
   if(i===0)return{name:g[0],pos:[16,8.6,-104],look:[-45,12,-56],fov:56};
+  if(g[0]==='Túnel de les Grans Vies')return{name:g[0],pos:[-278,2.1,716.75],look:[-243,-3.6,720.9],fov:51};
   if(g[0]==='Torres de Quart')return{name:g[0],pos:[-694,2,-667],look:[-658,14,-672],fov:56};
   if(g[0]==='Banco de Valencia')return{name:g[0],pos:[180,2,-81],look:[227,19,-89],fov:57};
   if(g[0]==='Marqués de Dos Aigües')return{name:g[0],pos:[155,2,-343],look:[137,8,-337],fov:61};
@@ -5484,7 +5770,7 @@ canvas.addEventListener('pointermove',e=>{if(!PH.on||PH.cine)return;const p=PH.p
   if(PH.ptr.size===1){const k=.0042*PH.fov/60;PH.ty-=dx*k;PH.tp=clamp(PH.tp-dy*k,-1.5,1.5)}
   else if(PH.ptr.size===2&&PH.pinch){const[a,b]=[...PH.ptr.values()],d=Math.hypot(a.x-b.x,a.y-b.y),cx=(a.x+b.x)/2,cy=(a.y+b.y)/2,m=clamp(.012+PH.pos.y*.0015,.012,.5);
     const mx=cx-PH.pinch.cx,my=cy-PH.pinch.cy;PH.pinch.cx=cx;PH.pinch.cy=cy;const c=Math.cos(PH.yaw),s=Math.sin(PH.yaw);
-    PH.pos.x+=c*mx*m;PH.pos.z-=s*mx*m;PH.pos.y=clamp(PH.pos.y+my*m,.3,400); // drag the view: fingers right -> camera left
+    PH.pos.x+=c*mx*m;PH.pos.z-=s*mx*m;PH.pos.y=clamp(PH.pos.y+my*m,streetLevel(PH.pos.x,PH.pos.z)+.3,400); // drag the view: fingers right -> camera left
     if(d>20&&PH.pinch.d>20){PH.tf=clamp(PH.pinch.f*PH.pinch.d/d,15,90);photoUI()}}});
 const ptrEnd=e=>{if(!PH.ptr.delete(e.pointerId))return;if(PH.ptr.size<2)PH.pinch=null;if(PH.ptr.size===2){const[a,b]=[...PH.ptr.values()];PH.pinch={d:Math.hypot(a.x-b.x,a.y-b.y),cx:(a.x+b.x)/2,cy:(a.y+b.y)/2,f:PH.tf}}};
 canvas.addEventListener('pointerup',ptrEnd);canvas.addEventListener('pointercancel',ptrEnd);
@@ -5741,7 +6027,7 @@ trPlan();
 /* ---------- UI wiring ---------- */
 // The map uses the same projected metres and pictograms as the riding HUD.
 const atlas=$('#atlas'),picker=$('#gotoSel'),pins=[];
-const tourKeys=['ajun','mercat','llotja','seu','basilica','nord','bous','colon','orxata','catalina',null,'agusti','banco','joans','dosaguas','quart','redona','generalitat','portamar','judia','dragones','teatro','justicia','serranos','correos','micalet','ylario'];
+const tourKeys=['ajun','mercat','llotja','seu','basilica','nord','bous','colon','orxata','catalina',null,'agusti','banco','joans','dosaguas','quart','redona','generalitat','portamar','judia','dragones','teatro','justicia','serranos','correos','micalet','ylario','tunel'];
 let tourDirty=false;
 function tourSelect(i){
   if(!atlas.open)return;
@@ -5773,11 +6059,11 @@ function layoutTour(){
   if(!w||!h)return;
   plan.width=w*d;plan.height=h*d;
   const g=plan.getContext('2d'),size=clamp(Math.min(w,h)*.094,39,73),edge=size/2+7;
-  const k=Math.min((w-size-26)/1390,(h-size-70)/1640),cx=w/2-12*k,cy=h/2+250*k+Math.min(22,Math.max(0,480-h)/3);
+  const k=Math.min((w-size-26)/1390,(h-size-70)/1820),cx=w/2-12*k,cy=h/2+165*k+Math.min(22,Math.max(0,480-h)/3);
   g.scale(d,d);g.fillStyle='#f6ead1';g.fillRect(0,0,w,h);g.imageSmoothingQuality='high';g.drawImage(miniBase,cx-MAPR*k,cy-MAPR*k,2*MAPR*k,2*MAPR*k);
   if(h>1.3*w){
     g.textAlign='center';g.fillStyle='#174e94';g.font='700 36px Caveat, cursive';
-    g.fillText('València',w/2,Math.max(73,(h-1640*k)/4+19));
+    g.fillText('València',w/2,Math.max(73,(h-1820*k)/4+19));
     g.font='800 11px Nunito, sans-serif';g.fillText('TOCA UN MONUMENTO PARA SALIR',w/2,h-22)
   }
   g.save();g.translate(w-28,34);g.textAlign='center';g.font='900 12px Nunito,sans-serif';
@@ -5864,8 +6150,8 @@ async function boot(){
 }
 applyQuality(Q.pref);setLight(Number(new URLSearchParams(location.search).get('luz')));boot();
 
-window.render_game_to_text=()=>JSON.stringify({mode:G.mode,state:G.state,units:'metres east/south from Ajuntament',x:bike.x,z:bike.z,speedKmh:bike.v*3.6,preview:G.preview?.name,radius:rideRadius(bike.x,bike.z)});
-window.__orxata={GOTO,gotoView,viaSpot,reachable,rideRadius,cine,STORES,storeEdges,trailer:{TR,trFrame,trStills,blocked,trPlan,trOverlay,trailerRecord,trailerPreview,trPick,saveFile,DL},PH,photoEnter,photoExit,SIGN,NAV,rsBounds,HB,SHED,applyShed,facadeProps,GRADE,PAL,sun,sunFar,bounce,hemi,paintMat,gradeMat,skyMat,AO,FACM,G,bike,input,play,pause,step,render,loadFiles,ingest,buildWorld,procCity,cycleBrush,stop:()=>{running=false},Q,QT,DR,FS,SIM,applyQuality,cycleQuality,LODS,NS,BUILD,forceFar,farShadowCommit:()=>farShadow(),get world(){return world},renderer,camera,scene,THREE};
+window.render_game_to_text=()=>JSON.stringify({mode:G.mode,state:G.state,units:'metres east/south from Ajuntament',x:bike.x,z:bike.z,height:streetLevel(bike.x,bike.z),speedKmh:bike.v*3.6,preview:G.preview?.name,radius:rideRadius(bike.x,bike.z)});
+window.__orxata={accessSites,underpass,streetLevel,GOTO,gotoView,viaSpot,reachable,rideRadius,cine,STORES,storeEdges,trailer:{TR,trFrame,trStills,blocked,trPlan,trOverlay,trailerRecord,trailerPreview,trPick,saveFile,DL},PH,photoEnter,photoExit,SIGN,NAV,rsBounds,HB,SHED,applyShed,facadeProps,GRADE,PAL,sun,sunFar,bounce,hemi,paintMat,gradeMat,skyMat,AO,FACM,G,bike,input,play,pause,step,render,loadFiles,ingest,buildWorld,procCity,cycleBrush,stop:()=>{running=false},Q,QT,DR,FS,SIM,applyQuality,cycleQuality,LODS,NS,BUILD,forceFar,farShadowCommit:()=>farShadow(),get world(){return world},renderer,camera,scene,THREE};
 }
 </script>
 </body>
